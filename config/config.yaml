@@ -1,0 +1,38 @@
+correlation:
+  window_minutes: 30
+  slide_minutes: 10
+  min_events_per_window: 2
+  group_by_keys: ["src_ip", "dst_ip"]
+
+model:
+  base_model_id: "sylink/sylink-8b"       # Or local path to SYLink 8B HF checkpoint
+  ollama_base_tag: "sylink/sylink:8b"    # Official Ollama tag for base zero-shot / Modelfile
+  max_seq_length: 4096
+  use_4bit_qlora: true
+  lora:
+    r: 16
+    lora_alpha: 32
+    lora_dropout: 0.05
+    target_modules:
+      - "q_proj"
+      - "k_proj"
+      - "v_proj"
+      - "o_proj"
+      - "gate_proj"
+      - "up_proj"
+      - "down_proj"
+  training:
+    batch_size: 2
+    gradient_accumulation_steps: 8
+    learning_rate: 1.5e-4
+    num_epochs: 3
+    lr_scheduler_type: "cosine"
+    warmup_ratio: 0.05
+    output_dir: "./models/lance-sylink-8b-lora"
+
+inference:
+  backend: "ollama"                      # Options: "ollama" | "transformers"
+  ollama_url: "http://localhost:11434/api/generate"
+  ollama_model: "lance-sylink:8b"
+  temperature: 0.1
+  top_p: 0.9
