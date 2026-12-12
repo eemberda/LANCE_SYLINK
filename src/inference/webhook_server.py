@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from data.schema.alert_schema import UnifiedAlert
 from src.dataset.prompt_builder import SYSTEM_PROMPT, format_session_prompt
 from src.ingestion.correlator import AlertSession, correlate_alerts
+from src.ingestion.mappers import MAPPER_REGISTRY, map_log
 from src.ingestion.parsers import parse_firewall_log, parse_ids_log, parse_ndr_log
 from src.inference.engine import LANCEEngine, MockLANCEEngine
 
@@ -33,9 +34,14 @@ def _now_utc() -> datetime:
 
 
 def _detect_and_parse(record: Dict[str, Any]) -> UnifiedAlert:
-    """Best-effort detection of sensor type for a raw alert record."""
-    # Explicit hint
-    sensor_hint = str(record.get("sensor") or record.get("source_type") or "").upper()
+    """Best-effort detection of sensor type or source-specific mapper for a raw alert record."""
+    # Explicit source mapper hint (e.g. juniper_srx340, nginx, modsecurity, ufw, fail2ban, laravel, django, iis)
+    source_hint = str(record.get("source") or record.get("log_source") or record.get("source_type") or "").strip().lower()
+    if source_hint in MAPPER_REGISTRY:
+        return map_log(source_hint, record)
+
+    # Explicit sensor hint
+    sensor_hint = str(record.get("sensor") or "").upper()
     if sensor_hint == "FIREWALL":
         return parse_firewall_log(record)
     if sensor_hint == "IDS":

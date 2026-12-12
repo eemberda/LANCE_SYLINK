@@ -31,7 +31,7 @@ If you use or adapt this implementation in academic work, please cite the origin
 │   ├── processed/                     # Generated JSONL SFT datasets
 │   └── schema/alert_schema.py         # UnifiedAlert Pydantic schema
 ├── src/
-│   ├── ingestion/                     # Parsers + sliding-window correlator
+│   ├── ingestion/                     # Parsers + source mappers + sliding-window correlator
 │   ├── dataset/                       # CTI extraction + prompt/SFT builder
 │   ├── training/                      # QLoRA train + GGUF export helpers
 │   └── inference/                     # LANCE engine + FastAPI webhook
@@ -169,6 +169,55 @@ for s in sessions:
 Notes:
 - Correlation groups by bidirectional host pair (`src_ip`, `dst_ip`) so inbound and outbound traffic stay in the same session.
 - Windows are overlapping (default 30 min window, 10 min slide).
+
+### Source-specific mapper helpers
+
+For common sources, use `src/ingestion/mappers.py` to convert source records into `UnifiedAlert` objects (or use `source`/`log_source` in API payloads).
+
+Supported mappers:
+- `map_juniper_srx340_log(record)` (aliases: `juniper_srx`, `srx340`)
+- `map_ufw_log(record_or_line)` (+ `parse_ufw_line()` for raw UFW lines)
+- `map_fail2ban_log(record)`
+- `map_modsecurity_log(record)`
+- `map_nginx_log(record)` (pre-filtered security events, not raw access logs)
+- `map_iis_log(record)` (pre-filtered W3C security events)
+- `map_laravel_log(record)` (Laravel/Monolog security events)
+- `map_django_log(record)` (Django/Python security events)
+- `map_log(source, record)` dispatcher
+
+Example:
+
+```python
+from src.ingestion.mappers import (
+    map_juniper_srx340_log, map_ufw_log, map_fail2ban_log,
+    map_modsecurity_log, map_nginx_log, map_iis_log, map_laravel_log, map_django_log,
+)
+from src.ingestion.correlator import correlate_alerts
+
+alerts = [
+    map_juniper_srx340_log({
+        "timestamp": "2026-12-12T14:00:10Z", "src_ip": "198.51.100.23", "src_port": 51514,
+        "dst_ip": "10.0.5.20", "dst_port": 22, "protocol": "TCP",
+        "action": "RT_FLOW_SESSION_DENY", "policy": "untrust-to-trust", "reason": "policy deny"
+    }),
+    map_modsecurity_log({
+        "timestamp": "2026-12-12T14:09:33Z", "src_ip": "198.51.100.23", "dst_ip": "10.0.5.20",
+        "dst_port": 443, "method": "POST", "uri": "/login", "rule_id": "942100",
+        "message": "SQL Injection Attempt", "severity": 2
+    }),
+    map_django_log({
+        "timestamp": "2026-12-12T14:10:00Z", "remote_addr": "198.51.100.23", "host_ip": "10.0.5.20",
+        "levelname": "WARNING", "message": "Repeated login failures", "path": "/admin/login/", "method": "POST", "status_code": 401
+    }),
+]
+
+sessions = correlate_alerts(alerts, window_minutes=30, slide_minutes=10, min_events_per_window=2)
+```
+
+Notes for these sources:
+- **Juniper SRX340 / UFW**: map as `FIREWALL` events (deny/block/probe/scan).
+- **ModSecurity / Fail2ban / Nginx / IIS / Laravel / Django**: usually map as `IDS`-style security events.
+- **Nginx/IIS/Laravel/Django**: feed pre-filtered security events (auth failures, WAF hits, suspicious requests, exploit traces), not raw verbose access logs.
 
 ## 2) Build CTI-Grounded SFT Data
 
@@ -363,6 +412,8 @@ Response includes:
 - `session_id`, `window_utc`, `sensors_correlated`
 - `retrospective_kill_chain` (mapped ATT&CK techniques)
 - `predicted_next_techniques` (top 3 with confidence/justification)
+
+You can also pass a `source` (or `log_source`) field to use the built-in mappers directly, e.g. `"source":"juniper_srx340"`, `"source":"modsecurity"`, `"source":"nginx"`, `"source":"django"`.
 
 ### `POST /ingest` (rolling buffer ingestion)
 
