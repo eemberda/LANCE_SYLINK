@@ -13,6 +13,14 @@ This implementation follows the provided SYLink 8B specification and uses:
 - Local inference via Ollama (default) or Hugging Face/PEFT
 - FastAPI webhook for SOC ingestion/analysis
 
+## Reference / Citation
+
+This project is based on the architecture described in:
+
+> Ying-Dar Lin et al., *"LLM-Driven Alert Correlation and Lifecycle Prediction With Threat Intelligence for Attack Forensics,"* IEEE, 2026.
+
+If you use or adapt this implementation in academic work, please cite the original paper.
+
 ## Project Layout
 
 ```text
