@@ -174,18 +174,18 @@ Notes:
 
 For common sources, use `src/ingestion/mappers.py` to convert source records into `UnifiedAlert` objects (or use `source`/`log_source` in API payloads).
 
-Supported mappers:
-- `map_juniper_srx340_log(record)` (aliases: `juniper_srx`, `srx340`)
-- `map_ufw_log(record_or_line)` (+ `parse_ufw_line()` for raw UFW lines)
-- `map_fail2ban_log(record)`
-- `map_modsecurity_log(record)`
-- `map_nginx_log(record)` (pre-filtered security events, not raw access logs)
-- `map_iis_log(record)` (pre-filtered W3C security events)
-- `map_laravel_log(record)` (Laravel/Monolog security events)
-- `map_django_log(record)` (Django/Python security events)
-- `map_log(source, record)` dispatcher
+Supported mappers (accept **structured dicts** and, for common formats, **raw log lines**):
+- `map_juniper_srx340_log(record_or_line)` (aliases: `juniper_srx`, `srx340`) — parses SRX RT_FLOW-style key/value syslog lines
+- `map_ufw_log(record_or_line)` (+ `parse_ufw_line()`) — parses raw UFW kernel/syslog lines
+- `map_fail2ban_log(record_or_line)` (+ `parse_fail2ban_line()`) — parses Fail2ban action lines (`Ban`/`Unban`/`Found`)
+- `map_modsecurity_log(record_or_line)` — parses ModSecurity JSON audit/event lines (best effort)
+- `map_nginx_log(record_or_line)` — parses Nginx combined access-log lines (best used on pre-filtered security events)
+- `map_iis_log(record_or_line, fields=None)` (+ `parse_iis_w3c_line()`) — parses IIS W3C lines (pass `#Fields` for accuracy)
+- `map_laravel_log(record_or_line)` — parses Laravel JSON lines or `[env.LEVEL]` text lines
+- `map_django_log(record_or_line)` — parses Django/Python JSON or text log lines
+- `map_log(source, record_or_line)` dispatcher
 
-Example:
+Example (structured dicts):
 
 ```python
 from src.ingestion.mappers import (
@@ -212,6 +212,25 @@ alerts = [
 ]
 
 sessions = correlate_alerts(alerts, window_minutes=30, slide_minutes=10, min_events_per_window=2)
+```
+
+Example (raw log lines, best-effort):
+
+```python
+from src.ingestion.mappers import (
+    map_juniper_srx340_log, map_ufw_log, map_fail2ban_log,
+    map_nginx_log, map_iis_log, map_laravel_log, map_django_log,
+)
+
+alerts = [
+    map_juniper_srx340_log("2026-12-12T14:02:10Z RT_FLOW_SESSION_DENY src=198.51.100.23 dst=10.0.5.20 src-port=51514 dst-port=22 protocol=tcp policy-name=untrust-to-trust"),
+    map_ufw_log("Dec 12 14:02:10 host kernel: [UFW BLOCK] IN=eth0 SRC=198.51.100.23 DST=10.0.5.20 PROTO=TCP SPT=51514 DPT=22"),
+    map_fail2ban_log("2026-12-12 14:10:00,123 fail2ban.actions [sshd] Ban 198.51.100.23"),
+    map_nginx_log('198.51.100.23 - - [12/Dec/2026:14:09:33 +0000] "POST /login HTTP/1.1" 401 123 "-" "Mozilla/5.0"'),
+    map_iis_log("2026-12-12 14:09:33 10.0.5.20 POST /login.aspx - 443 - 198.51.100.23 Mozilla/5.0 401 0 0 15"),
+    map_laravel_log("[2026-12-12 14:10:00] production.WARNING: Auth failure burst for 198.51.100.23"),
+    map_django_log("WARNING 2026-12-12 14:10:00 django.security Repeated login failures from 198.51.100.23"),
+]
 ```
 
 Notes for these sources:
